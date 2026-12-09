@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adam Trusts the Axes</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+          onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="playground.js"></script>
+</head>
+<body>
+<article>
+
+<header>
+  <h1>Adam Trusts the Axes</h1>
+  <p class="subtitle">When does Adam fail, and what does Shampoo do differently?</p>
+  <p class="byline">Taehoon Kim · POSTECH Deep Learning · December 2026</p>
+</header>
+
+<!-- ============================================================
+     WORD BUDGET: 1,200 words max (references excluded).
+     Run:  python tools/wordcount.py   before every push.
+     Every <p class="todo"> below is a placeholder — replace it with your own text.
+     ============================================================ -->
+
+<section id="hook">
+  <h2>My parser is trained with AdamW. Should I trust it?</h2>
+  <p class="todo">[~100 words] Introduce your parser model and why you use AdamW.
+  End with the question this post answers.</p>
+</section>
+
+<section id="adam-recap">
+  <h2>Adam is a diagonal preconditioner</h2>
+  <p class="todo">[~200 words] Recap Adam (UDL Ch. 6.4). Key point: every operation is per-coordinate,
+  so Adam multiplies the gradient by a <em>diagonal</em> matrix.</p>
+  $$\phi_{t+1,i} = \phi_{t,i} - \alpha\,\frac{\hat m_{t,i}}{\sqrt{\hat v_{t,i}}+\epsilon}
+  \quad\Longleftrightarrow\quad
+  \phi_{t+1} = \phi_t - \alpha\,\mathrm{diag}(\hat v_t)^{-1/2}\,\hat m_t$$
+  <p class="todo">Explain why this is perfect when the valley is aligned with the axes
+  (textbook Fig. 6.9) — and what could go wrong otherwise.</p>
+</section>
+
+<section id="playground-section">
+  <h2>Rotate the valley</h2>
+  <p class="todo">[~250 words] Describe the experiment: the same quadratic
+  $L(\phi)=\tfrac12\phi^\top H\phi$ with
+  $H = R(\theta)\,\mathrm{diag}(1, 1/\kappa)\,R(\theta)^\top$, viewed in a rotated coordinate system.
+  The start point rotates with the problem, so every θ is the <em>same</em> problem.</p>
+
+  <figure class="playground">
+    <div class="pg-grid">
+      <canvas id="landscape" width="420" height="420" aria-label="Loss landscape with optimizer trajectories"></canvas>
+      <div class="controls">
+        <label>Rotation θ <output id="theta-out"></output>
+          <input id="theta" type="range" min="0" max="90" step="1" value="30"></label>
+        <label>Condition number κ <output id="kappa-out"></output>
+          <input id="kappa" type="range" min="0" max="3" step="0.05" value="2"></label>
+        <label>Adam learning rate α <output id="lr-out"></output>
+          <input id="lr" type="range" min="-3" max="-0.3" step="0.05" value="-1.3"></label>
+        <label>GD learning rate (× 1/λ<sub>max</sub>) <output id="gdlr-out"></output>
+          <input id="gdlr" type="range" min="0.05" max="1.95" step="0.05" value="1.0"></label>
+        <label>Steps <output id="steps-out"></output>
+          <input id="steps" type="range" min="50" max="600" step="10" value="300"></label>
+        <div class="toggles">
+          <label><input type="checkbox" id="show-gd" checked> <span class="sw gd"></span>GD</label>
+          <label><input type="checkbox" id="show-adam" checked> <span class="sw adam"></span>Adam</label>
+          <label><input type="checkbox" id="show-full" checked> <span class="sw full"></span>Full-matrix</label>
+        </div>
+        <button id="replay">▶ Replay</button>
+        <p id="readout" class="readout"></p>
+      </div>
+    </div>
+    <div class="charts">
+      <div><h4>Loss vs. step</h4><canvas id="loss-chart" width="380" height="200"></canvas></div>
+      <div><h4>Final loss vs. rotation θ</h4><canvas id="sweep-chart" width="380" height="200"></canvas></div>
+    </div>
+    <figcaption>Dashed lines: eigenvectors of $H$. ★: minimum. Gradient descent and full-matrix Adam
+      are rotation-equivariant, so their curves on the right are flat; Adam's is not.</figcaption>
+  </figure>
+
+  <p class="todo">Write what YOU observed. Suggested things to try: θ = 0° vs 15° at κ = 100;
+  is there a κ where Adam still wins after rotation?</p>
+</section>
+
+<section id="shampoo">
+  <h2>Shampoo: the full matrix, made affordable</h2>
+  <p class="todo">[~250 words] Full-matrix preconditioning costs $O(d^2)$ memory and $O(d^3)$ compute.
+  Shampoo keeps one small preconditioner per side of each weight matrix $G\in\mathbb{R}^{m\times n}$:</p>
+  $$L_t = L_{t-1} + G_tG_t^\top,\qquad R_t = R_{t-1} + G_t^\top G_t,\qquad
+  W_{t+1} = W_t - \alpha\,L_t^{-1/4}\,G_t\,R_t^{-1/4}$$
+  <p class="todo">Memory: $m^2+n^2$ instead of $(mn)^2$. Mention honestly: the 2D demo above shows
+  full-matrix preconditioning, which Shampoo <em>approximates</em> (Kronecker factorization);
+  and Shampoo needs heuristics (grafting, infrequent root-inverse updates) at scale.</p>
+</section>
+
+<section id="experiment">
+  <h2>Does my parser rely on the axes?</h2>
+  <p class="todo">[~300 words] Your own experiment on the parser.
+  Idea: train with a fixed random orthogonal rotation of one layer's parameters and compare
+  AdamW vs. SGD (SGD is unaffected by rotation; AdamW may not be).
+  Put your plot in assets/ and show it here.</p>
+  <!-- <figure><img src="assets/parser_rotation.png" alt="..."><figcaption>...</figcaption></figure> -->
+</section>
+
+<section id="takeaway">
+  <h2>Takeaway</h2>
+  <p class="todo">[~100 words] When is AdamW enough, and when would a non-diagonal method help?</p>
+</section>
+
+<section id="references" class="references">
+  <h2>References</h2>
+  <ol>
+    <li>S. J. D. Prince. <em>Understanding Deep Learning</em>, MIT Press, 2023. Ch. 6.4.</li>
+    <li>D. P. Kingma, J. Ba. Adam: A Method for Stochastic Optimization. ICLR 2015.</li>
+    <li>I. Loshchilov, F. Hutter. Decoupled Weight Decay Regularization. ICLR 2019.</li>
+    <li>V. Gupta, T. Koren, Y. Singer. Shampoo: Preconditioned Stochastic Tensor Optimization. ICML 2018.</li>
+    <li>H.-J. M. Shi et al. A Distributed Data-Parallel PyTorch Implementation of the Distributed Shampoo Optimizer. arXiv:2309.06497, 2023.</li>
+    <li>R. Eschenhagen et al. Purifying Shampoo: Investigating Shampoo's Heuristics by Decomposing its Preconditioner. arXiv:2506.03595, 2025.</li>
+    <li>G. Goh. Why Momentum Really Works. Distill, 2017.</li>
+  </ol>
+</section>
+
+</article>
+</body>
+</html>
