@@ -3,7 +3,7 @@
 Interactive blog post for the POSTECH Deep Learning course (Fall 2026).
 
 It looks at when Adam's per-coordinate (diagonal) preconditioning fails on a rotated
-ill-conditioned quadratic, and at how Shampoo approximates a full-matrix preconditioner.
+ill-conditioned quadratic.
 
 ## Files
 - `index.html` — the post
