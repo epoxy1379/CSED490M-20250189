@@ -4,10 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Adam Trusts the Axes</title>
+  <link rel="alternate" hreflang="ko" href="ko.html">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
           onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Sans+KR:wght@400;500&family=Noto+Serif+KR:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="style.css">
   <script defer src="playground.js"></script>
 </head>
@@ -16,110 +20,223 @@
 
 <header>
   <h1>Adam Trusts the Axes</h1>
-  <p class="subtitle">When does Adam fail, and what does Shampoo do differently?</p>
-  <p class="byline">Taehoon Kim · POSTECH Deep Learning · December 2026</p>
+  <p class="subtitle">Why Adam beats SGD, and when that advantage disappears.</p>
+  <p class="byline"><strong>Taehoon Kim</strong>, POSTECH CSED490M Deep Learning, December 2026</p>
 </header>
 
-<!-- ============================================================
-     WORD BUDGET: 1,200 words max (references excluded).
-     Run:  python tools/wordcount.py   before every push.
-     Every <p class="todo"> below is a placeholder — replace it with your own text.
-     ============================================================ -->
-
+<!-- 1 ─────────────────────────────────────────────────────────── -->
 <section id="hook">
-  <h2>My parser is trained with AdamW. Should I trust it?</h2>
-  <p class="todo">[~100 words] Introduce your parser model and why you use AdamW.
-  End with the question this post answers.</p>
+  <h2>Intro: Why is Adam faster than SGD?</h2>
+  <p>Adam is the de facto default in deep learning. I picked AdamW for my schedule parser without a second thought, and it worked. But why is Adam faster
+  than SGD? A toy example points to something surprisingly mundane: the coordinate system we happened to
+  write the parameters in. Rotate the axes by a few degrees and Adam's advantage disappears. At the end, I
+  check how far this holds for a real network, my parser.</p>
 </section>
 
-<section id="adam-recap">
-  <h2>Adam is a diagonal preconditioner</h2>
-  <p class="todo">[~200 words] Recap Adam (UDL Ch. 6.4). Key point: every operation is per-coordinate,
-  so Adam multiplies the gradient by a <em>diagonal</em> matrix.</p>
-  $$\phi_{t+1,i} = \phi_{t,i} - \alpha\,\frac{\hat m_{t,i}}{\sqrt{\hat v_{t,i}}+\epsilon}
-  \quad\Longleftrightarrow\quad
-  \phi_{t+1} = \phi_t - \alpha\,\mathrm{diag}(\hat v_t)^{-1/2}\,\hat m_t$$
-  <p class="todo">Explain why this is perfect when the valley is aligned with the axes
-  (textbook Fig. 6.9) — and what could go wrong otherwise.</p>
+<!-- 2 ─────────────────────────────────────────────────────────── -->
+<section id="sgd">
+  <h2>GD and SGD: the same stride in every direction</h2>
+  <p>Gradient descent (GD) moves every parameter with the same learning rate $\alpha$ along the gradient
+  over all $N$ training examples.</p>
+  $$\phi_{t+1} = \phi_t - \alpha\, g_t, \qquad g_t = \nabla L(\phi_t) = \frac{1}{N}\sum_{n=1}^{N} \nabla \ell_n(\phi_t)$$
+  <p>Stochastic gradient descent (SGD) instead estimates the gradient from a batch of $B$ examples. For simplicity, the analysis and demos below use noise-free GD.</p>
+  <p>To see when GD slows down, consider a
+  <span class="note" tabindex="0">quadratic loss $L(\phi)=\tfrac12\phi^\top H\phi$<span class="note-body" role="tooltip">
+    <b>Why quadratic?</b> A second-order Taylor expansion of the loss around a minimum $\phi^*$ gives
+    $$L(\phi) \approx L(\phi^*) + \nabla L(\phi^*)^\top(\phi-\phi^*) + \tfrac12(\phi-\phi^*)^\top H\,(\phi-\phi^*)$$
+    At the minimum, $\nabla L(\phi^*) = 0$. Moving the origin to $\phi^*$ and dropping the constant
+    $L(\phi^*)$ gives $L(\phi) = \tfrac12\phi^\top H\phi$ and $\nabla L(\phi) = H\phi$. The approximation holds locally, near the minimum. $H$ is the Hessian, so it is symmetric, and near a
+    minimum we take it to be positive definite.</span></span> in the parameters $\phi \in \mathbb{R}^n$. Each
+  eigenvalue of the Hessian $H$ is the curvature along its eigenvector. Call the
+  largest $\lambda_{\max}$ and the smallest $\lambda_{\min}$; their ratio is the condition number.</p>
+  $$\kappa = \frac{\lambda_{\max}}{\lambda_{\min}} \ge 1$$
+  <p>When $\kappa$ is large, the loss contours stretch into a long, narrow valley.</p>
+  <p><span class="note" tabindex="0">Along the eigenvectors of $H$, the error in direction $i$ is
+  multiplied by $(1-\alpha\lambda_i)$ every step<span class="note-body" role="tooltip">
+    <b>Why $(1-\alpha\lambda_i)$?</b> Since $\nabla L(\phi) = H\phi$, the GD update is
+    $$\phi_{t+1} = \phi_t - \alpha H\phi_t = (I - \alpha H)\,\phi_t$$
+    Taking the eigenvectors of $H$ as the axes makes $H = \mathrm{diag}(\lambda_1, \dots, \lambda_n)$, so
+    each component evolves on its own.
+    $$\phi_t^{(i)} = (1 - \alpha\lambda_i)^t\,\phi_0^{(i)}$$
+    All directions share $\alpha$, so the slowest one sets the overall rate.
+    $$\|\phi_t\| \sim \rho^t, \qquad \rho = \max_i\,|1 - \alpha\lambda_i|$$</span></span>. For no direction to
+  diverge, we need $|1-\alpha\lambda_i| &lt; 1$, i.e. $\alpha &lt; 2/\lambda_{\max}$. Even the best choice,
+  $\alpha = 2/(\lambda_{\max}+\lambda_{\min})$, gives a rate of $(\kappa-1)/(\kappa+1)$, so <span class="note" tabindex="0">the number of steps grows in proportion to $\kappa$<span class="note-body" role="tooltip"><b>Example.</b> With $\alpha = 1/\lambda_{\max}$, the error in the steepest direction vanishes in one
+    step, but in the flattest direction it shrinks only by a factor of
+    $$1 - \frac{\lambda_{\min}}{\lambda_{\max}} = 1 - \frac{1}{\kappa}$$
+    per step, so reducing the error by a factor of $\varepsilon$ takes about $\kappa \ln(1/\varepsilon)$
+    steps. Push $\alpha$ toward $2/\lambda_{\max}$ and GD zigzags between the steep walls; lower it and GD
+    crawls along the flat valley floor.</span></span> [Prince 2023].</p>
+  <p>The demo below shows the simplest case, $n = 2$, with $\lambda_{\max} = 1$ and
+  $\lambda_{\min} = 1/\kappa$, where $\kappa$ is set by a slider.</p>
+
+  <figure class="sgd-demo" data-kappa="10" data-a="1" data-step="30">
+    <figcaption>GD on an axis-aligned valley. In the rate chart, the two dotted lines are the rates of the
+      steep and the flat direction, and the actual rate $\rho$ is the larger of the two (solid line). At
+      $\alpha = 1/\lambda_{\max}$ the steep direction finishes in one step, but the flat one is slow. Raising
+      $\alpha$ makes the steep direction zigzag but lowers the overall $\rho$, which is smallest where the
+      two lines cross, at $\alpha = 2/(\lambda_{\max}+\lambda_{\min})$ (black dot). Increasing $\kappa$ pushes
+      that minimum toward 1.</figcaption>
+  </figure>
 </section>
 
-<section id="playground-section">
-  <h2>Rotate the valley</h2>
-  <p class="todo">[~250 words] Describe the experiment: the same quadratic
-  $L(\phi)=\tfrac12\phi^\top H\phi$ with
-  $H = R(\theta)\,\mathrm{diag}(1, 1/\kappa)\,R(\theta)^\top$, viewed in a rotated coordinate system.
-  The start point rotates with the problem, so every θ is the <em>same</em> problem.</p>
-
-  <figure class="playground">
-    <div class="pg-grid">
-      <canvas id="landscape" width="420" height="420" aria-label="Loss landscape with optimizer trajectories"></canvas>
-      <div class="controls">
-        <label>Rotation θ <output id="theta-out"></output>
-          <input id="theta" type="range" min="0" max="90" step="1" value="30"></label>
-        <label>Condition number κ <output id="kappa-out"></output>
-          <input id="kappa" type="range" min="0" max="3" step="0.05" value="2"></label>
-        <label>Adam learning rate α <output id="lr-out"></output>
-          <input id="lr" type="range" min="-3" max="-0.3" step="0.05" value="-1.3"></label>
-        <label>GD learning rate (× 1/λ<sub>max</sub>) <output id="gdlr-out"></output>
-          <input id="gdlr" type="range" min="0.05" max="1.95" step="0.05" value="1.0"></label>
-        <label>Steps <output id="steps-out"></output>
-          <input id="steps" type="range" min="50" max="600" step="10" value="300"></label>
-        <div class="toggles">
-          <label><input type="checkbox" id="show-gd" checked> <span class="sw gd"></span>GD</label>
-          <label><input type="checkbox" id="show-adam" checked> <span class="sw adam"></span>Adam</label>
-          <label><input type="checkbox" id="show-full" checked> <span class="sw full"></span>Full-matrix</label>
-        </div>
-        <button id="replay">▶ Replay</button>
-        <p id="readout" class="readout"></p>
-      </div>
-    </div>
-    <div class="charts">
-      <div><h4>Loss vs. step</h4><canvas id="loss-chart" width="380" height="200"></canvas></div>
-      <div><h4>Final loss vs. rotation θ</h4><canvas id="sweep-chart" width="380" height="200"></canvas></div>
-    </div>
-    <figcaption>Dashed lines: eigenvectors of $H$. ★: minimum. Gradient descent and full-matrix Adam
-      are rotation-equivariant, so their curves on the right are flat; Adam's is not.</figcaption>
+<!-- 3 ─────────────────────────────────────────────────────────── -->
+<section id="adam">
+  <h2>Adam: each coordinate gets its own stride</h2>
+  <p>Adam keeps exponential moving averages of the gradient and of the squared gradient, corrects their
+  early bias toward zero, and divides the first by the square root of the second
+  [CSED490M Lecture 6].</p>
+  $$m_{t} = \beta_1 m_{t-1} + (1-\beta_1)\,g_t,\qquad v_{t} = \beta_2 v_{t-1} + (1-\beta_2)\,g_t^{2}$$
+  $$\hat m_t = \frac{m_t}{1-\beta_1^{t}},\qquad \hat v_t = \frac{v_t}{1-\beta_2^{t}},\qquad
+  \phi_{t+1,i} = \phi_{t,i} - \alpha\,\frac{\hat m_{t,i}}{\sqrt{\hat v_{t,i}}+\epsilon}$$
+  <p>Every operation acts on each coordinate $i$ separately. In matrix form, Adam multiplies the (smoothed) gradient by a <em>diagonal</em> matrix $P_t$. Such a matrix, rescaling the step in each direction, is called a preconditioner.</p>
+  $$\phi_{t+1} = \phi_t - \alpha\,P_t\,\hat m_t,\qquad P_t = \mathrm{diag}(\hat v_t)^{-1/2}$$
+  <p>With an axis-aligned valley, this is exactly what we want. A steep coordinate
+  has large gradients, hence a large $\hat v_i$ and a shorter step; a flat coordinate gets a longer one.
+  But for a quadratic, $g_i = \lambda_i\phi_i$, so
+  $\sqrt{\hat v_i} \approx |g_i| = \lambda_i|\phi_i|$: curvature times distance. So $\hat v$ acts as
+  curvature only when the axes separate the steep direction from the flat one.</p>
+  <p>AdamW, which my parser uses, only <span class="note" tabindex="0">decouples weight decay from the gradient<span class="note-body" role="tooltip"><b>Adam + L2 vs. AdamW.</b> Ordinary L2 regularization adds the decay term to the gradient,
+    $$g_t = \nabla L(\phi_t) + \lambda_{\text{wd}}\,\phi_t,$$
+    so the decay passes through the preconditioner, and coordinate $i$ receives roughly
+    $\alpha\lambda_{\text{wd}}/\sqrt{\hat v_{t,i}}$: weaker for coordinates with large gradients. AdamW
+    applies the decay outside the preconditioner, equally to every coordinate:
+    $$\phi_{t+1} = \phi_t - \alpha\left(P_t\,\hat m_t + \lambda_{\text{wd}}\,\phi_t\right)$$
+    The demos have no weight decay, so the two coincide.</span></span>; the $P_t$ that multiplies the gradient is
+  still diagonal, so everything below applies to AdamW too [Loshchilov &amp; Hutter 2019].</p>
+  <figure class="playground" data-sync="adam" data-lock-theta data-theta="0"
+          data-kappa="100" data-lr="0.05" data-gdlr="1" data-step="100"
+          data-opts="gd,adam" data-sweep="0">
+    <figcaption>An axis-aligned valley, $\theta = 0^\circ$. Drag <b>Step t</b> to advance both optimizers. GD
+      starts at learning rate $\alpha = 1/\lambda_{\max}$, adjustable with its slider. Adam uses
+      $\alpha = 0.05$, $\beta_1=0.9$, $\beta_2=0.999$.</figcaption>
   </figure>
 
-  <p class="todo">Write what YOU observed. Suggested things to try: θ = 0° vs 15° at κ = 100;
-  is there a κ where Adam still wins after rotation?</p>
+  <p>At $\kappa = 100$, GD needs 185 steps to bring the loss below
+  $10^{-4}$, while Adam needs only 43. At $\kappa = 10$, GD wins instead (29 vs. 80 steps). The losses of real deep networks are often ill-conditioned, with curvature that varies greatly
+  across directions [Ghorbani et al. 2019]. This may be part of why Adam is so popular, but as the next section shows, ill-conditioning alone is not enough.</p>
 </section>
 
-<section id="shampoo">
-  <h2>Shampoo: the full matrix, made affordable</h2>
-  <p class="todo">[~250 words] Full-matrix preconditioning costs $O(d^2)$ memory and $O(d^3)$ compute.
-  Shampoo keeps one small preconditioner per side of each weight matrix $G\in\mathbb{R}^{m\times n}$:</p>
-  $$L_t = L_{t-1} + G_tG_t^\top,\qquad R_t = R_{t-1} + G_t^\top G_t,\qquad
-  W_{t+1} = W_t - \alpha\,L_t^{-1/4}\,G_t\,R_t^{-1/4}$$
-  <p class="todo">Memory: $m^2+n^2$ instead of $(mn)^2$. Mention honestly: the 2D demo above shows
-  full-matrix preconditioning, which Shampoo <em>approximates</em> (Kronecker factorization);
-  and Shampoo needs heuristics (grafting, infrequent root-inverse updates) at scale.</p>
+<!-- 4 ─────────────────────────────────────────────────────────── -->
+<section>
+  <h2 id="rotate">Rotate the valley</h2>
+  <p>Now keep the problem and change only the coordinates. The Hessian becomes
+  $H = R(\theta)\,\mathrm{diag}(1, 1/\kappa)\,R(\theta)^\top$, and the starting point rotates with it. So for any $\theta$, this is <em>the same problem</em>. An optimizer that depends only on the geometry of the problem has no reason to care about
+  $\theta$.</p>
+
+  <figure class="playground" data-sync="adam" data-theta="45"
+          data-kappa="100" data-lr="0.05" data-gdlr="1" data-step="100"
+          data-opts="gd,adam">
+    <figcaption>The same valley written in rotated coordinates. Dashed lines are the eigenvectors of $H$,
+      the white circle is the start, and the cross is the minimum. The right chart shows the loss at step
+      $t$ for every rotation angle at once.</figcaption>
+  </figure>
+
+  <p>GD doesn't care: its line in the right chart is flat. Adam does. With the demo settings (Adam
+  $\alpha = 0.05$, GD $\alpha = 1/\lambda_{\max}$) and $\kappa = 100$, Adam reaches a loss of $10^{-4}$ in
+  43 steps at $\theta = 0^\circ$, but at $45^\circ$ it still has not after 600 steps (it needs 640). The rotated problem is not harder. Adam has
+  simply lost sight of its structure.</p>
+  <p>Early on, $\hat m_t \approx g_t$ and $\sqrt{\hat v_t} \approx |g_t|$,
+  so the update is roughly $-\alpha\,\mathrm{sign}(g_t)$: every coordinate gets a step of the same size. At
+  $0^\circ$, each coordinate is an eigenvector, so the flat direction gets as large a step as the steep one.
+  This is the source of Adam's advantage. At $45^\circ$, the gradients in both coordinates are dominated by
+  the steep component, so $\mathrm{sign}(g_t)$ points along the steep $(1,1)$ direction and the flat
+  $(1,-1)$ component is drowned out.</p>
+  <p>Nor does it take a large rotation. At $\kappa = 100$, Adam takes 43 steps at $0^\circ$, 153 at
+  $3^\circ$, and 225 at $5^\circ$, so a $5^\circ$ rotation already makes it slower than GD (185 steps).</p>
 </section>
 
+<!-- 5 ─────────────────────────────────────────────────────────── -->
+<section id="why">
+  <h2>Why rotation hurts: a diagonal cannot follow a tilted valley</h2>
+
+  <p><b>GD and SGD are <span class="note" tabindex="0">rotation-equivariant<span class="note-body" role="tooltip" style="font-weight:400">Changing coordinates with an orthogonal matrix $Q$ ($\phi' = Q\phi$) gives $g' = Qg$, and since the
+    update is linear, $\phi'_{t+1} = Q\,\phi_{t+1}$: the rotated run is the original run, rotated.</span></span>.</b> The convergence rate depends only on $\kappa$, not on $\theta$.</p>
+
+  <p><b>Adam sees only what lies on the axes.</b> $\hat v$ keeps only the diagonal of
+  $G = \mathbb{E}[gg^\top]$. $G$ rotates along with the coordinates, but <span class="note" tabindex="0">taking its diagonal does not<span class="note-body" role="tooltip"><b>Example.</b> Rotating $g = (1,0)$ by $45^\circ$ turns $gg^\top$ into
+    $$\begin{pmatrix}1&0\\0&0\end{pmatrix} \ \xrightarrow{\ Q\ }\
+    \begin{pmatrix}\tfrac12&\tfrac12\\ \tfrac12&\tfrac12\end{pmatrix}$$
+    so what Adam sees changes from $(1,0)$ to $(\tfrac12,\tfrac12)$.</span></span>. Under rotation,
+  the information about which direction is large moves to the off-diagonal, and Adam discards it.</p>
+
+  <p><b>At $45^\circ$, the diagonal carries no information.</b> With $\kappa = 100$,
+  $H = \begin{pmatrix}0.505 & 0.495\\ 0.495 & 0.505\end{pmatrix}$. The two diagonal entries are equal, so
+  all of the ill-conditioning sits in the off-diagonal. Hence $\hat v_1 \approx \hat v_2$ and
+  $P_t \approx cI$: Adam collapses into GD with momentum. In
+  the demo, $\sqrt{\hat v_1/\hat v_2}$ is about 230 at $0^\circ$ but 1.01 at $45^\circ$.</p>
+
+  <p><b>No diagonal preconditioner can beat this limit.</b> For $n = 2$, the best a diagonal scaling can do
+  is set the diagonal entries of $H$ to 1. Even then, $r = H_{12}/\sqrt{H_{11}H_{22}}$ remains, leaving the
+  condition number</p>
+  $$\kappa_{\text{eff}}(\theta) = \frac{1+|r(\theta)|}{1-|r(\theta)|}$$
+  <p>At $\kappa = 100$, $\kappa_{\text{eff}}$ is 1 at $0^\circ$, 26.5 at $15^\circ$, and 100 at
+  $45^\circ$. Only <span class="note" tabindex="0">a preconditioner with off-diagonal entries, like $H^{-1}$,<span class="note-body" role="tooltip">What we need at $45^\circ$ is to move a little along the steep $(1,1)$ direction and a lot along the
+    flat $(1,-1)$ direction, which requires mixing the axes.
+    $$H^{-1} = \begin{pmatrix}50.5 & -49.5\\ -49.5 & 50.5\end{pmatrix}$$
+    does this through its off-diagonal entries; a diagonal matrix can only stretch or shrink each axis
+    separately.</span></span> can rotate along with the valley.</p>
+</section>
+
+<!-- 6 ─────────────────────────────────────────────────────────── -->
 <section id="experiment">
-  <h2>Does my parser rely on the axes?</h2>
-  <p class="todo">[~300 words] Your own experiment on the parser.
-  Idea: train with a fixed random orthogonal rotation of one layer's parameters and compare
-  AdamW vs. SGD (SGD is unaffected by rotation; AdamW may not be).
-  Put your plot in assets/ and show it here.</p>
-  <!-- <figure><img src="assets/parser_rotation.png" alt="..."><figcaption>...</figcaption></figure> -->
+  <h2>What about a real network?</h2>
+  <p>The parser from the introduction turns free-form Korean schedule messages into Google Calendar
+  entries.</p>
+  <table class="examples">
+    <thead><tr><th>Input</th><th>Title</th><th>Date</th><th>Type</th></tr></thead>
+    <tbody>
+      <tr><td>내일 1830 교수님과식사</td><td>교수님과 식사</td><td>Dec 11, 18:30</td><td>Event</td></tr>
+      <tr><td>1213 딥러닝블로그</td><td>딥러닝 블로그</td><td>Dec 13, 23:00</td><td>Deadline</td></tr>
+    </tbody>
+  </table>
+  <p>I fine-tuned a Korean pretrained RoBERTa (<code>klue/roberta-base</code>, 110M parameters) with three
+  small heads, using AdamW, then rotated the problem as in <a href="#rotate">the toy experiment</a>: all linear weights of
+  the encoder (85.5 million numbers, 77% of all parameters) form one vector $w$, wrapped in a fixed random
+  rotation $R$ so that the optimizer updates $w'$ instead of $w$.</p>
+  $$w = R\,w'$$
+  <p>$R$ <span class="note" tabindex="0">mixes every coordinate with every other<span class="note-body" role="tooltip">A dense matrix of this size cannot fit in memory, so $R$ multiplies by random signs and then applies
+    the Kronecker product of a Hadamard transform and an $82\times82$ random orthogonal matrix. It is not a
+    block-wise rotation.</span></span>. I came up with this experiment myself,
+  but the same idea already appears in [Zhang et al. 2024]; I apply it to fine-tuning.</p>
+  <p>Only the coordinates the optimizer sees have changed. SGD is rotation-equivariant, and indeed its loss changed by less than 0.2%
+  under the rotation (floating-point error). So any difference for AdamW shows that it relies on the axes.</p>
+
+  <figure>
+    <img src="assets/parser_rotation_blog.png"
+         alt="Training loss and dev exact match of the parser fine-tuned with AdamW, with AdamW on fully rotated coordinates, and with SGD">
+    <figcaption>Bands show the range across seeds; lines show the median. SGD (momentum 0.9) is the best of
+      four learning rates (0.01, 0.005, 0.002, 0.001).</figcaption>
+  </figure>
+
+  <p>At step 1,000, AdamW reached about 99.5% dev exact match versus about 55% for the best SGD (finer tuning of SGD might narrow the gap). Rotating the axes clearly
+  slowed AdamW down: the step at which training loss first fell below 0.03 moved from 300–350 to 525–550,
+  and the two ranges do not overlap. Yet rotated AdamW still reached about 99.5% by step 1,000, far ahead of SGD.</p>
 </section>
 
+<!-- 7 ─────────────────────────────────────────────────────────── -->
 <section id="takeaway">
-  <h2>Takeaway</h2>
-  <p class="todo">[~100 words] When is AdamW enough, and when would a non-diagonal method help?</p>
+  <h2>Conclusion</h2>
+  <p>In the toy problem, Adam beat GD because it uses a diagonal preconditioner, which sets a separate step
+  size for each coordinate. It evens out the curvatures when the valley is aligned with the axes, and loses
+  that advantage when it is not. </p>
+
+  <p>In my parser, this explanation holds only in part. Rotating the axes slowed AdamW by about 1.6×, yet the
+  gap to SGD stayed almost unchanged: most of AdamW's advantage had nothing to do with the coordinate axes
+  of the linear weights. Of course, this is one model and one task.</p>
+
+  <p>Whether the rest comes from the unrotated embeddings and LayerNorm or from gradient normalization
+  itself is the next question.</p>
 </section>
 
 <section id="references" class="references">
   <h2>References</h2>
   <ol>
     <li>S. J. D. Prince. <em>Understanding Deep Learning</em>, MIT Press, 2023. Ch. 6.4.</li>
-    <li>D. P. Kingma, J. Ba. Adam: A Method for Stochastic Optimization. ICLR 2015.</li>
+    <li>CSED490M Deep Learning, Lecture 6: Fitting Models. POSTECH, 2026.</li>
     <li>I. Loshchilov, F. Hutter. Decoupled Weight Decay Regularization. ICLR 2019.</li>
-    <li>V. Gupta, T. Koren, Y. Singer. Shampoo: Preconditioned Stochastic Tensor Optimization. ICML 2018.</li>
-    <li>H.-J. M. Shi et al. A Distributed Data-Parallel PyTorch Implementation of the Distributed Shampoo Optimizer. arXiv:2309.06497, 2023.</li>
-    <li>R. Eschenhagen et al. Purifying Shampoo: Investigating Shampoo's Heuristics by Decomposing its Preconditioner. arXiv:2506.03595, 2025.</li>
-    <li>G. Goh. Why Momentum Really Works. Distill, 2017.</li>
+    <li>T. H. Zhang, L. Maes, et al. Understanding Adam Requires Better Rotation Dependent Assumptions. arXiv:2410.19964, 2024.</li>
+    <li>B. Ghorbani, S. Krishnan, Y. Xiao. An Investigation into Neural Net Optimization via Hessian Eigenvalue Density. ICML 2019.</li>
   </ol>
 </section>
 
